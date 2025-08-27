@@ -1,6 +1,6 @@
 # Molecular Dynamics Mini‑Internship (July 2025)
 
-This repository contains reports, figures, and starter code from my 3‑week remote Molecular Dynamics mini‑internship led by **Prof. Dr. Hande Toffoli**, completed with a cohort of **10 fellow physics students** in early August 2025.
+This repository contains reports, figures, and starter code from my 3‑week remote Molecular Dynamics mini‑internship led by **Prof. Dr. Hande Toffoli**, completed with a cohort of **10 fellow physics students** in early July 2025.
 
 **Structure**
 - `reports/` — weekly PDF reports
