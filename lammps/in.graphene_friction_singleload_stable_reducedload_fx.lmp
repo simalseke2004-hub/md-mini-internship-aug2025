@@ -1,0 +1,112 @@
+# ------------------------------------------------------------
+# Graphene-on-Graphene Friction (ReaxFF + LJ interlayer)
+# Robust outputs for mu = <Fx>/<Fz> fit
+# Run: lmp_serial -var LOAD 0.1 -in in.graphene_friction_singleload_stable_reducedload_fx.lmp
+# Units 'real' => Å, fs, kcal/mol, kcal/mol/Å
+# ------------------------------------------------------------
+
+units           real
+dimension       3
+boundary        p p f
+atom_style      charge
+
+# ------------------ System ------------------
+read_data       graphene_doublelayer_reax_typesplit.data
+
+# Types: 1 = bottom layer, 2 = top layer
+group           bottom type 1
+group           top    type 2
+
+# Neighbor settings
+neighbor        2.0 bin
+neigh_modify    every 10 delay 0 check yes
+
+# ------------------ Interactions ------------------
+# ReaxFF for intra-layer C–C; LJ for inter-layer vdW (1–2 only)
+pair_style      hybrid/overlay reaxff NULL lj/cut 10.0
+pair_coeff      *  * reaxff ffield.reax C C                # ReaxFF on all C
+pair_coeff      1  2 lj/cut  0.0685 3.407                 # eps[kcal/mol], sigma[Å]
+
+# Charge equilibration for ReaxFF
+fix             qeq all qeq/reax 1 0.0 10.0 1e-6 reaxff
+
+# ------------------ Integration & Thermostat ------------------
+timestep        0.25
+
+# Integrate only the bottom; top is driven by fix move (no double integration)
+fix             nve_bottom bottom nve
+
+# Bottom acts as a heat bath; top is not thermostatted
+velocity        bottom create 0.0 12345 mom yes rot yes
+fix             lang_bot bottom langevin 0.0 0.0 100.0 90210 zero yes
+
+# ------------------ Measurements ------------------
+# Total lateral and normal forces on TOP
+compute         fx_top top reduce sum fx
+compute         fz_top top reduce sum fz
+variable        Fx equal c_fx_top
+variable        Fz equal c_fz_top
+
+# Center of mass of TOP (sanity)
+compute         com_top top com
+variable        xcom equal c_com_top[1]
+variable        ycom equal c_com_top[2]
+variable        zcom equal c_com_top[3]
+
+# Define variables for thermo keywords so fix/print can use ${...}
+variable        S   equal step
+variable        T   equal temp
+variable        PE  equal pe
+
+# ------------------ Loading & Driving ------------------
+# LOAD must be index-style to match -var LOAD on the command line.
+# Default if not provided on CLI:
+variable        LOAD index 0.1
+
+# Apply downward normal load to TOP (negative z)
+fix             apply_load top addforce 0.0 0.0 -${LOAD}
+
+# Drive TOP along +x; 0.01 Å/fs ≈ 1 m/s (set to your value)
+variable        vx index 0.01
+fix             drive top move linear ${vx} 0.0 0.0 units box
+
+# Optionally forbid y,z forces (keep straight path)
+fix             no_yz top setforce NULL 0.0 0.0
+
+# ------------------ Output ------------------
+thermo          500
+thermo_style    custom step temp pe v_Fx v_Fz v_xcom v_ycom v_zcom
+
+# CSV for Python post-processing
+variable        hdr string "step,temp,pe,Fx,Fz,xcom,ycom,zcom,LOAD"
+fix             outH all print 500 "${hdr}" file friction_${LOAD}.csv screen no title ""
+fix             outD all print 500 "${S},${T},${PE},${Fx},${Fz},${xcom},${ycom},${zcom},${LOAD}" append friction_${LOAD}.csv screen no
+
+
+# Optional trajectory
+dump            d1 all custom 2000 traj_${LOAD}.xyz id type x y z
+
+# ------------------ Protocol ------------------
+# Relax at zero load
+unfix           apply_load
+minimize        1e-4 1e-6 10000 20000
+
+# Apply load and allow contact to settle
+fix             apply_load top addforce 0.0 0.0 -${LOAD}
+run             10000 pre yes
+
+# Sliding
+run             50000
+
+# ------------------ Cleanup ------------------
+unfix           outH
+unfix           outD
+undump          d1
+unfix           apply_load
+unfix           drive
+unfix           no_yz
+unfix           lang_bot
+unfix           nve_bottom
+unfix           qeq
+
+print ">>> DONE: LOAD=${LOAD} (Fx,Fz written to friction_${LOAD}.csv)"

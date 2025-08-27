@@ -1,0 +1,52 @@
+# Safer Friction Simulation with Reduced Load Scaling
+# Usage: lmp -var LOAD 0.1 -in in.graphene_friction_singleload_stable_reducedload.lmp
+
+units           real
+atom_style      charge
+boundary        p p f
+
+read_data       graphene_doublelayer_reax_typesplit.data
+
+group           bottom type 1
+group           top type 2
+
+neighbor        2.0 bin
+neigh_modify    every 10 delay 0 check yes
+
+pair_style      hybrid/overlay reaxff NULL lj/cut 10.0
+pair_coeff      * * reaxff ffield.reax C C
+pair_coeff      1 2 lj/cut 0.0034 3.4
+
+fix             qeq all qeq/reax 1 0.0 10.0 1e-6 reaxff
+
+velocity        all create 300.0 12345
+fix             1 all nve
+fix             temp all langevin 300.0 300.0 100.0 123456
+
+timestep        0.25
+
+thermo          1000
+thermo_style    custom step temp pe fmax
+
+# Reduced vertical load multiplier
+variable f equal -${LOAD}*20
+shell mkdir load_${LOAD}
+
+fix load top addforce 0.0 0.0 ${f}
+velocity top set 0.01 0.0 0.0
+fix slide top setforce NULL 0.0 0.0
+
+dump dmp all custom 1000 load_${LOAD}/traj_${LOAD}.xyz id type x y z
+log load_${LOAD}/log.lammps
+restart 1000 load_${LOAD}/restart.${LOAD}
+
+# Longer minimization for stability
+minimize 1e-4 1e-6 10000 20000
+
+run 50000
+
+unfix load
+unfix slide
+undump dmp
+
+print ">>> Simulation complete for LOAD = ${LOAD} kcal/mol/Å"
